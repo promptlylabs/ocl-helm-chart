@@ -1,0 +1,34 @@
+apiVersion: v2
+name: ocl
+version: 0.1.0
+description: A Helm chart for deploying OCL (Open Concept Lab) - the oclapi2 API, its Celery workers, the oclweb2 UI, Redis and Elasticsearch
+type: application
+home: https://openconceptlab.org
+sources:
+  - https://github.com/OpenConceptLab/oclapi2
+  - https://github.com/OpenConceptLab/oclweb2
+  - https://github.com/promptlylabs/ocl-helm-chart
+
+keywords:
+  - ocl
+  - openconceptlab
+  - terminology
+  - healthcare
+  - interoperability
+
+maintainers:
+  - name: promptlylabs
+    url: https://github.com/promptlylabs
+
+annotations:
+  artifacthub.io/category: integration-delivery
+  artifacthub.io/license: Apache-2.0
+  artifacthub.io/links: |
+    - name: OCL API Source
+      url: https://github.com/OpenConceptLab/oclapi2
+    - name: support
+      url: https://github.com/promptlylabs/ocl-helm-chart/issues
+  artifacthub.io/changes: |
+    - kind: added
+      description: First public release
+appVersion: "2.3.278-02f3ad9b"

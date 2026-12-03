@@ -1,0 +1,73 @@
+{{- /*
+oclweb2: nginx serving the React bundle. start-prod.sh writes env-config.js from the container env,
+and the browser prefers window.API_URL over the value baked into the bundle, so API_URL is a runtime
+setting (an empty one silently falls back to http://127.0.0.1:8000). The browser calls the API
+directly; oclapi2 allows any CORS origin.
+*/ -}}
+{{- $fullname := include "ocl.fullname" . }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-web
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "web") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+  annotations:
+    {{- include "ocl.workloadAnnotations" . | nindent 4 }}
+spec:
+  {{- if not (include "ocl.kedaScaled" (dict "root" . "component" "web")) }}
+  replicas: 1
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "ocl.selectorLabels" (dict "root" . "component" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ocl.selectorLabels" (dict "root" . "component" "web") | nindent 8 }}
+        {{- include "ocl.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: web
+          image: {{ include "ocl.image" (dict "root" . "image" .Values.images.web) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          # nginx starts as root: it chowns its cache directories and switches its workers to the
+          # nginx user.
+          securityContext:
+            {{- include "ocl.containerSecurityContext" (list "CHOWN" "SETGID" "SETUID") | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 4000
+          env:
+            - name: WEB_PORT
+              value: "4000"
+            - name: API_URL
+              value: https://{{ .Values.hosts.api }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-web
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "web") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "web") | nindent 4 }}
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http
