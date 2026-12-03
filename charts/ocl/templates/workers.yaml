@@ -1,0 +1,116 @@
+{{- /*
+Celery workers and beat. Same image and env as the API.
+
+- /temp must be writable: start_celery_worker.sh writes /temp/celery-worker-<name>.tmp under `set -e`.
+- Beat has no defaults for API_HOST/API_PORT and blocks on them until the API port opens, so the
+  API has run its migrations before any scheduled task fires.
+- No liveness probes: upstream's healthchecks are compose-only and unverified outside it.
+*/ -}}
+{{- $fullname := include "ocl.fullname" . }}
+{{- range $name, $w := .Values.workers }}
+{{- $component := printf "worker-%s" $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+    {{- include "ocl.labels" $ | nindent 4 }}
+  annotations:
+    {{- include "ocl.workloadAnnotations" $ | nindent 4 }}
+    {{- if $.Values.reloader.enabled }}
+    reloader.stakater.com/auto: "true"
+    {{- end }}
+spec:
+  {{- if not (include "ocl.kedaScaled" (dict "root" $ "component" $component)) }}
+  replicas: 1
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "ocl.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ocl.selectorLabels" (dict "root" $ "component" $component) | nindent 8 }}
+        {{- include "ocl.labels" $ | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: worker
+          image: {{ include "ocl.image" (dict "root" $ "image" $.Values.images.api) }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          securityContext:
+            {{- include "ocl.containerSecurityContext" (list) | nindent 12 }}
+          command: ["bash", "-c"]
+          args:
+            - ./start_celery_worker.sh -P prefork -Q {{ $w.queues }} -c {{ $w.concurrency }}
+          env:
+            {{- include "ocl.pythonEnv" $ | nindent 12 }}
+            - name: CELERY_WORKER_NAME
+              value: {{ $name | quote }}
+          resources:
+            {{- toYaml $w.resources | nindent 12 }}
+          volumeMounts:
+            - name: temp
+              mountPath: /temp
+            {{- if $w.uploads }}
+            - name: uploads
+              mountPath: /code/uploads
+            {{- end }}
+      volumes:
+        - name: temp
+          emptyDir: {}
+        {{- if $w.uploads }}
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}-uploads
+        {{- end }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-beat
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "beat") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+  annotations:
+    {{- include "ocl.workloadAnnotations" . | nindent 4 }}
+    {{- if .Values.reloader.enabled }}
+    reloader.stakater.com/auto: "true"
+    {{- end }}
+spec:
+  {{- if not (include "ocl.kedaScaled" (dict "root" . "component" "beat")) }}
+  replicas: 1
+  {{- end }}
+  # Exactly one beat may run, or every scheduled task fires twice.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ocl.selectorLabels" (dict "root" . "component" "beat") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ocl.selectorLabels" (dict "root" . "component" "beat") | nindent 8 }}
+        {{- include "ocl.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: beat
+          image: {{ include "ocl.image" (dict "root" . "image" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "ocl.containerSecurityContext" (list) | nindent 12 }}
+          command: ["bash", "-c"]
+          args:
+            - ./start_celery_beat.sh
+          env:
+            {{- include "ocl.pythonEnv" . | nindent 12 }}
+            - name: API_HOST
+              value: {{ $fullname }}-api
+            - name: API_PORT
+              value: "8000"
+          resources:
+            {{- toYaml .Values.beat.resources | nindent 12 }}

@@ -1,0 +1,35 @@
+{{- /* Gateway API alternative to the Ingresses. */ -}}
+{{- $fullname := include "ocl.fullname" . }}
+{{- range $component, $port := dict "api" 8000 "web" 4000 }}
+{{- $cfg := index $.Values.httpRoute $component }}
+{{- if $cfg.enabled }}
+{{- if not $cfg.parentRefs }}
+{{- fail (printf "httpRoute.%s.parentRefs is required when httpRoute.%s.enabled=true (the Gateway(s) the route attaches to)" $component $component) }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $fullname }}-{{ $component }}
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+    {{- include "ocl.labels" $ | nindent 4 }}
+  {{- with $cfg.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml $cfg.parentRefs | nindent 4 }}
+  hostnames:
+    {{- toYaml (default (list (index $.Values.hosts $component)) $cfg.hostnames) | nindent 4 }}
+  rules:
+    {{- if $cfg.rules }}
+    {{- toYaml $cfg.rules | nindent 4 }}
+    {{- else }}
+    - backendRefs:
+        - name: {{ $fullname }}-{{ $component }}
+          port: {{ $port }}
+    {{- end }}
+{{- end }}
+{{- end }}

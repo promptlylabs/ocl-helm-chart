@@ -1,0 +1,106 @@
+{{- /*
+Single-node Elasticsearch with security off, the shape of upstream's compose `es`.
+node.store.allow_mmap=false replaces upstream's host-level `sysctl vm.max_map_count=262144` without
+a privileged init container. The search index is NOT created on boot (see README).
+*/ -}}
+{{- if .Values.elasticsearch.enabled }}
+{{- $fullname := include "ocl.fullname" . }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-elasticsearch
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "elasticsearch") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+  annotations:
+    {{- include "ocl.workloadAnnotations" . | nindent 4 }}
+spec:
+  {{- if not (include "ocl.kedaScaled" (dict "root" . "component" "elasticsearch")) }}
+  replicas: 1
+  {{- end }}
+  serviceName: {{ $fullname }}-elasticsearch
+  selector:
+    matchLabels:
+      {{- include "ocl.selectorLabels" (dict "root" . "component" "elasticsearch") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ocl.selectorLabels" (dict "root" . "component" "elasticsearch") | nindent 8 }}
+        {{- include "ocl.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      # The image runs as uid 1000 / gid 0; fsGroup makes a fresh volume writable for it.
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: elasticsearch
+          image: {{ include "ocl.image" (dict "root" . "image" .Values.images.elasticsearch) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "ocl.containerSecurityContext" (list) | nindent 12 }}
+          env:
+            - name: cluster.name
+              value: {{ $fullname }}
+            - name: discovery.type
+              value: single-node
+            - name: xpack.security.enabled
+              value: "false"
+            - name: node.store.allow_mmap
+              value: "false"
+            - name: ES_JAVA_OPTS
+              value: "-Xms{{ .Values.elasticsearch.heap }} -Xmx{{ .Values.elasticsearch.heap }}"
+          ports:
+            - name: http
+              containerPort: 9200
+          startupProbe:
+            httpGet:
+              path: /_cluster/health?local=true
+              port: http
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /_cluster/health?local=true
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.elasticsearch.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/elasticsearch/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.elasticsearch.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.elasticsearch.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-elasticsearch
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "elasticsearch") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "elasticsearch") | nindent 4 }}
+  ports:
+    - name: http
+      port: 9200
+      targetPort: http
+{{- end }}

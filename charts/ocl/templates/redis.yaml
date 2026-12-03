@@ -1,0 +1,88 @@
+{{- /*
+Redis: Celery broker/result backend and Django cache. Runs directly as the image's redis user
+(999:1000), so the entrypoint has no ownership to fix or user to switch to and needs no capability.
+*/ -}}
+{{- if .Values.redis.enabled }}
+{{- $fullname := include "ocl.fullname" . }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-redis
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "redis") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+  annotations:
+    {{- include "ocl.workloadAnnotations" . | nindent 4 }}
+spec:
+  {{- if not (include "ocl.kedaScaled" (dict "root" . "component" "redis")) }}
+  replicas: 1
+  {{- end }}
+  serviceName: {{ $fullname }}-redis
+  selector:
+    matchLabels:
+      {{- include "ocl.selectorLabels" (dict "root" . "component" "redis") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ocl.selectorLabels" (dict "root" . "component" "redis") | nindent 8 }}
+        {{- include "ocl.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: redis
+          image: {{ include "ocl.image" (dict "root" . "image" .Values.images.redis) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "ocl.containerSecurityContext" (list) | nindent 12 }}
+          args: ["--maxmemory", {{ .Values.redis.maxmemory | quote }}]
+          ports:
+            - name: redis
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.redis.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with .Values.redis.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.redis.storage }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-redis
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "redis") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "redis") | nindent 4 }}
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+{{- end }}
