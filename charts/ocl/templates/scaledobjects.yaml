@@ -1,0 +1,61 @@
+{{- /* One cron ScaledObject per workload (https://keda.sh/docs/latest/scalers/cron/). */ -}}
+{{- if .Values.keda.enabled }}
+{{- $cron := .Values.keda.cron }}
+{{- if not (and $cron.start $cron.end) }}
+{{- fail "keda.enabled needs both keda.cron.start and keda.cron.end." }}
+{{- end }}
+{{- $fullname := include "ocl.fullname" . }}
+{{- $targets := list
+      (dict "component" "api" "kind" "Deployment")
+      (dict "component" "web" "kind" "Deployment")
+      (dict "component" "beat" "kind" "Deployment") }}
+{{- $known := list "api" "web" "beat" "redis" "elasticsearch" }}
+{{- if .Values.redis.enabled }}
+{{- $targets = append $targets (dict "component" "redis" "kind" "StatefulSet") }}
+{{- end }}
+{{- if .Values.elasticsearch.enabled }}
+{{- $targets = append $targets (dict "component" "elasticsearch" "kind" "StatefulSet") }}
+{{- end }}
+{{- range $name, $_ := .Values.workers }}
+{{- $component := printf "worker-%s" $name }}
+{{- $known = append $known $component }}
+{{- $targets = append $targets (dict "component" $component "kind" "Deployment") }}
+{{- end }}
+{{- range .Values.keda.disabledWorkloads }}
+{{- if not (has . $known) }}
+{{- fail (printf "keda.disabledWorkloads: unknown workload %q, expected one of %s" . (join ", " $known)) }}
+{{- end }}
+{{- end }}
+{{- range $t := $targets }}
+{{- if include "ocl.kedaScaled" (dict "root" $ "component" $t.component) }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $fullname }}-{{ $t.component }}-cron
+  labels:
+    {{- include "ocl.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: {{ $t.kind }}
+    name: {{ $fullname }}-{{ $t.component }}
+  pollingInterval: {{ int $.Values.keda.pollingInterval }}
+  cooldownPeriod: {{ int $.Values.keda.cooldownPeriod }}
+  minReplicaCount: {{ int $.Values.keda.minReplicaCount }}
+  maxReplicaCount: 1
+  {{- if $.Values.keda.fallback.enabled }}
+  fallback:
+    failureThreshold: {{ int $.Values.keda.fallback.failureThreshold }}
+    replicas: 1
+  {{- end }}
+  triggers:
+    - type: cron
+      metadata:
+        timezone: {{ $cron.timezone | quote }}
+        start: {{ $cron.start | quote }}
+        end: {{ $cron.end | quote }}
+        desiredReplicas: "1"
+{{- end }}
+{{- end }}
+{{- end }}

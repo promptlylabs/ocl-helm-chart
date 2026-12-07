@@ -1,0 +1,217 @@
+# Prefix for every image repository, e.g. an ECR pull-through cache. Empty pulls from Docker Hub.
+imageRegistry: ""
+
+nameOverride: ""
+fullnameOverride: ""
+
+images:
+  # Upstream tags are 2.x.<build>-<git sha>. The api image also runs the Celery workers and beat.
+  api:
+    repository: openconceptlab/oclapi2
+    tag: 2.3.278-02f3ad9b
+  web:
+    repository: openconceptlab/oclweb2
+    tag: 2.1.165-9350e244
+  # Elasticsearch 8 only: oclapi2 uses the Elastic 8 client.
+  elasticsearch:
+    repository: library/elasticsearch
+    tag: 8.15.2
+  redis:
+    repository: library/redis
+    tag: 7.4.12-alpine
+  # Every tag above names one release, so environments can set IfNotPresent.
+  pullPolicy: Always
+
+# Anything other than "development" makes oclapi2 run gunicorn instead of `manage.py runserver`.
+environment: production
+
+# Public hostnames. Used for the Ingresses and for the URLs the API and the UI advertise.
+hosts:
+  web: ocl.example.com
+  api: ocl-api.example.com
+
+# External PostgreSQL. The database needs the extensions btree_gist, pg_trgm, btree_gin and unaccent,
+# and the user needs CREATE on schema public (migrations create a function there).
+database:
+  host: postgres
+  port: 5432
+  name: ocl
+  user: ocl
+  passwordSecret:
+    name: ocl-database
+    key: password
+
+# Existing Secret holding API_SUPERUSER_PASSWORD and API_SUPERUSER_TOKEN. Both are required: oclapi2
+# falls back to publicly documented defaults, and re-applies them on every boot.
+# Django's SECRET_KEY cannot be set: oclapi2 hardcodes it in core/settings.py, so it is public and
+# cannot be rotated. Weigh that before running this in production.
+secretName: ocl
+
+# Extra env entries for every oclapi2 process (API, workers, beat).
+extraEnv: []
+
+# Load the language model and encoder (semantic search). Memory hungry; off by default.
+semanticSearch:
+  enabled: false
+
+# Reload the oclapi2 workloads when their Secrets change (requires Stakater Reloader).
+reloader:
+  enabled: false
+
+# KEDA cron ScaledObject for every workload. While enabled no workload renders `replicas`,
+# so KEDA is its only owner (an ArgoCD sync cannot reset it).
+keda:
+  enabled: false
+  pollingInterval: 60
+  cooldownPeriod: 0
+  minReplicaCount: 0
+  # Workloads KEDA leaves alone (they keep 1 replica): api, web, beat, redis, elasticsearch or
+  # worker-<name>. External components are skipped anyway.
+  disabledWorkloads: []
+  fallback:
+    enabled: true
+    failureThreshold: 3
+  cron:
+    timezone: Europe/Lisbon
+    start: ""  # e.g. "00 08 * * 1-5"
+    end: ""  # e.g. "00 23 * * 1-5"
+
+api:
+  # The API runs migrations and seed commands before gunicorn starts. x 10s = 15 min.
+  startupFailureThreshold: 90
+  resources:
+    requests:
+      cpu: 200m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+
+# /code/uploads, mounted by the API and the workers flagged `uploads`, so it must be ReadWriteMany.
+uploads:
+  storageClass: ""  # empty uses the cluster default, which must support ReadWriteMany
+  size: 10Gi
+
+web:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+
+# Celery workers, one Deployment per key. Upstream's queue names, merged into three workers.
+workers:
+  default:
+    queues: default,concurrent
+    concurrency: 2
+    uploads: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+  indexing:
+    queues: indexing
+    concurrency: 2
+    uploads: false
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+  bulk-import:
+    queues: bulk_import_0,bulk_import_1,bulk_import_2,bulk_import_3,bulk_import_root
+    concurrency: 1
+    uploads: true
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1Gi
+
+beat:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+elasticsearch:
+  enabled: true  # false uses externalElasticsearch
+  storageClass: ""  # empty uses the cluster default
+  storage: 20Gi
+  heap: 1g  # keep at about 40% of the memory limit
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      memory: 2560Mi
+
+externalElasticsearch:
+  hosts: []  # "host:port" entries; Elasticsearch 8
+  scheme: https
+  verifyCerts: true
+  existingSecret: ""  # Secret with the credentials; empty connects without authentication
+  usernameKey: username
+  passwordKey: password
+
+redis:
+  enabled: true  # false uses externalRedis
+  storageClass: ""  # empty uses the cluster default
+  storage: 8Gi
+  maxmemory: 384mb
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
+
+# oclapi2 has no Redis TLS (redis:// is hardcoded), so a server that requires in-transit encryption,
+# such as ElastiCache with it enabled, will not work.
+externalRedis:
+  host: ""
+  port: 6379
+  existingSecret: ""  # Secret with the password; empty connects without authentication
+  passwordKey: password  # the value goes into a URL unescaped, so keep it URL-safe
+
+ingress:
+  className: ""
+  api:
+    enabled: false
+    annotations: {}
+    tls: []
+  web:
+    enabled: false
+    annotations: {}
+    tls: []
+
+# Gateway API alternative to `ingress`.
+httpRoute:
+  api:
+    enabled: false
+    # Gateway(s) the route attaches to. Required when enabled, for example:
+    #   - name: my-gateway
+    #     namespace: gateway-system
+    #     sectionName: https
+    parentRefs: []
+    hostnames: []  # empty uses hosts.api
+    annotations: {}
+    rules: []  # empty routes everything to the Service
+  web:
+    enabled: false
+    parentRefs: []
+    hostnames: []  # empty uses hosts.web
+    annotations: {}
+    rules: []
+
+networkPolicy:
+  enabled: true
+  # Ranges allowed to reach the API and the UI, usually the VPC range of the load balancer. While
+  # empty only this release's own pods can, so set it whenever you expose the app.
+  ingressCidrs: []

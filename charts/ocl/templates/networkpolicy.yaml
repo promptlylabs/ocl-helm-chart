@@ -1,0 +1,78 @@
+{{- /*
+Ingress-only policies; egress is left open. The namespace-wide default deny that workers and beat
+need is scoped to this release's pods, so the chart never affects neighbours in a shared namespace.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $fullname := include "ocl.fullname" . }}
+{{- $backing := list }}
+{{- if .Values.elasticsearch.enabled }}{{ $backing = append $backing "elasticsearch" }}{{ end }}
+{{- if .Values.redis.enabled }}{{ $backing = append $backing "redis" }}{{ end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-default-deny-ingress
+  labels:
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ocl.releaseSelectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+{{- if $backing }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-backing-services
+  labels:
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ocl.releaseSelectorLabels" . | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: {{ toJson $backing }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "ocl.releaseSelectorLabels" . | nindent 14 }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-frontends
+  labels:
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ocl.releaseSelectorLabels" . | nindent 6 }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["api", "web"]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range .Values.networkPolicy.ingressCidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+        - podSelector:
+            matchLabels:
+              {{- include "ocl.releaseSelectorLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8000
+        - protocol: TCP
+          port: 4000
+{{- end }}

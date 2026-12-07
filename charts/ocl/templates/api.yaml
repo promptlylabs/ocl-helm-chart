@@ -1,0 +1,119 @@
+{{- /*
+oclapi2. startup.sh waits for PostgreSQL, Elasticsearch and Redis, then runs migrate, load_fixtures,
+seed_group_capabilities, setup_superuser, import_lookup_values, populate_text_from_extras_about and
+seed_events on EVERY start before gunicorn. There is no separate migration Job.
+
+Recreate, not RollingUpdate: two API pods booting at once would run those commands concurrently.
+setup_superuser resets the `ocladmin` password and token from the Secret on every boot.
+*/ -}}
+{{- $fullname := include "ocl.fullname" . }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-uploads
+  labels:
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteMany
+  {{- with .Values.uploads.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.uploads.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "api") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+  annotations:
+    {{- include "ocl.workloadAnnotations" . | nindent 4 }}
+    {{- if .Values.reloader.enabled }}
+    reloader.stakater.com/auto: "true"
+    {{- end }}
+spec:
+  {{- if not (include "ocl.kedaScaled" (dict "root" . "component" "api")) }}
+  replicas: 1
+  {{- end }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ocl.selectorLabels" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ocl.selectorLabels" (dict "root" . "component" "api") | nindent 8 }}
+        {{- include "ocl.labels" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: {{ include "ocl.image" (dict "root" . "image" .Values.images.api) }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          securityContext:
+            {{- include "ocl.containerSecurityContext" (list) | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            {{- include "ocl.pythonEnv" . | nindent 12 }}
+            - name: API_SUPERUSER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: API_SUPERUSER_PASSWORD
+            - name: API_SUPERUSER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: API_SUPERUSER_TOKEN
+          startupProbe:
+            httpGet:
+              path: /version/
+              port: http
+            periodSeconds: 10
+            failureThreshold: {{ .Values.api.startupFailureThreshold }}
+          readinessProbe:
+            httpGet:
+              path: /version/
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # TCP, not /version/: readiness already gates traffic on the HTTP check, and liveness
+          # should only restart a process that stopped listening, not one that is merely slow.
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          volumeMounts:
+            - name: uploads
+              mountPath: /code/uploads
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: {{ $fullname }}-uploads
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-api
+  labels:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "api") | nindent 4 }}
+    {{- include "ocl.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "ocl.selectorLabels" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
