@@ -58,6 +58,18 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           securityContext:
             {{- include "ocl.containerSecurityContext" (list) | nindent 12 }}
+          {{- with include "ocl.gunicornWorkers" . }}
+          {{- /* startup.sh hardcodes --workers 4, which wins over WEB_CONCURRENCY/GUNICORN_CMD_ARGS. */}}
+          command: ["bash", "-c"]
+          args:
+            - |
+              pattern='^[[:space:]]*gunicorn .*--workers [0-9]+'
+              if ! grep -Eq "$pattern" startup.sh; then
+                echo "api.gunicornWorkers: no 'gunicorn ... --workers <n>' line in startup.sh; unset it or update the chart" >&2
+                exit 1
+              fi
+              exec bash -c "$(sed -E "/$pattern/s/--workers [0-9]+/--workers {{ . }}/" startup.sh)"
+          {{- end }}
           ports:
             - name: http
               containerPort: 8000
