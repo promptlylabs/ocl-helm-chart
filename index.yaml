@@ -5,6 +5,42 @@ entries:
       artifacthub.io/category: integration-delivery
       artifacthub.io/changes: |
         - kind: added
+          description: api.gunicornWorkers sets the number of gunicorn workers of the API
+      artifacthub.io/license: Apache-2.0
+      artifacthub.io/links: |
+        - name: OCL API Source
+          url: https://github.com/OpenConceptLab/oclapi2
+        - name: support
+          url: https://github.com/promptlylabs/ocl-helm-chart/issues
+    apiVersion: v2
+    appVersion: 2.3.278-02f3ad9b
+    created: "2026-12-09T13:05:36.406257938Z"
+    description: A Helm chart for deploying OCL (Open Concept Lab) - the oclapi2 API,
+      its Celery workers, the oclweb2 UI, Redis and Elasticsearch
+    digest: ab9d757900be2d0968535d4e7d6834eacaefffbc6fe68abc4456995615dd656b
+    home: https://openconceptlab.org
+    keywords:
+    - ocl
+    - openconceptlab
+    - terminology
+    - healthcare
+    - interoperability
+    maintainers:
+    - name: promptlylabs
+      url: https://github.com/promptlylabs
+    name: ocl
+    sources:
+    - https://github.com/OpenConceptLab/oclapi2
+    - https://github.com/OpenConceptLab/oclweb2
+    - https://github.com/promptlylabs/ocl-helm-chart
+    type: application
+    urls:
+    - https://github.com/promptlylabs/ocl-helm-chart/releases/download/ocl-0.2.0/ocl-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/category: integration-delivery
+      artifacthub.io/changes: |
+        - kind: added
           description: First public release
       artifacthub.io/license: Apache-2.0
       artifacthub.io/links: |
@@ -37,4 +73,4 @@ entries:
     urls:
     - https://github.com/promptlylabs/ocl-helm-chart/releases/download/ocl-0.1.0/ocl-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-07T14:48:18.689289736Z"
+generated: "2026-12-09T13:05:36.40626951Z"
