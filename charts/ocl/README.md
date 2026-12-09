@@ -7,7 +7,7 @@ docker-compose.yml; this chart reproduces it on Kubernetes.
 
 | Workload        | Kind        | Notes                                                |
 | --------------- | ----------- | ---------------------------------------------------- |
-| `api`           | Deployment  | oclapi2 (gunicorn, 4 workers), port 8000             |
+| `api`           | Deployment  | oclapi2 (gunicorn), port 8000                        |
 | `web`           | Deployment  | oclweb2 (nginx), port 4000                           |
 | `worker-*`      | Deployments | Celery workers, one per key of `workers`             |
 | `beat`          | Deployment  | Celery beat                                          |
@@ -43,6 +43,10 @@ TLS, so a Redis that requires in-transit encryption will not work.
 - The API runs migrations and seed commands on **every** start, so startup is slow.
 - `setup_superuser` resets the `ocladmin` password and token from the Secret on every start. Rotate
   them in the Secret, not in the UI.
+- Gunicorn runs 4 workers, hardcoded in upstream's `startup.sh` (`WEB_CONCURRENCY` is ignored), and
+  each loads the whole app, enough to OOM a 2Gi limit on boot. `api.gunicornWorkers` rewrites that
+  `--workers` flag before running `startup.sh`; if a new image drops the line, the API exits with an
+  error instead of silently running 4. The lasting fix is upstream: oclapi2 reading `WEB_CONCURRENCY`.
 - The search index is not created on boot. After the first install:
 
   ```bash
@@ -60,6 +64,7 @@ TLS, so a Redis that requires in-transit encryption will not work.
 | `database.*`                 |                   | Host, port, name, user and password Secret           |
 | `secretName`                 | `ocl`             | Secret with the superuser password and token         |
 | `extraEnv`                   | `[]`              | Extra env for API, workers and beat                  |
+| `api.gunicornWorkers`        | unset (4)         | Gunicorn workers of the API                          |
 | `semanticSearch.enabled`     | `false`           | Load the language model and encoder                  |
 | `reloader.enabled`           | `false`           | Restart oclapi2 workloads on Secret changes          |
 | `keda.*`                     | disabled          | Cron scaling of every workload; removes `replicas`   |

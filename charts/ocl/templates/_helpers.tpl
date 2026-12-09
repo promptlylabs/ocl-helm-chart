@@ -73,6 +73,17 @@ only block node drains.
 kube-score/ignore: container-security-context-readonlyrootfilesystem,deployment-has-poddisruptionbudget,statefulset-has-poddisruptionbudget
 {{- end }}
 
+{{- /* api.gunicornWorkers as an integer, empty when unset. Fails unless it is an integer >= 1. */ -}}
+{{- define "ocl.gunicornWorkers" -}}
+{{- $w := .Values.api.gunicornWorkers }}
+{{- if not (or (kindIs "invalid" $w) (eq (toString $w) "")) }}
+{{- if or (not (or (kindIs "float64" $w) (kindIs "int64" $w) (kindIs "int" $w))) (ne (float64 (int64 $w)) (float64 $w)) (lt (int64 $w) 1) }}
+{{- fail (printf "api.gunicornWorkers must be an integer >= 1, got %v" $w) }}
+{{- end }}
+{{- int64 $w }}
+{{- end }}
+{{- end }}
+
 {{- /* Redis connection env: the in-cluster StatefulSet, or externalRedis. */ -}}
 {{- define "ocl.redisEnv" -}}
 {{- if .Values.redis.enabled -}}

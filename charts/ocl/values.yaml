@@ -79,6 +79,10 @@ keda:
 api:
   # The API runs migrations and seed commands before gunicorn starts. x 10s = 15 min.
   startupFailureThreshold: 90
+  # Gunicorn workers; empty keeps upstream's 4. Each loads the whole app, so lower it on small memory
+  # limits. Rewrites `--workers` in the image's startup.sh; the pod fails to start if a new image
+  # drops that line.
+  gunicornWorkers: null
   resources:
     requests:
       cpu: 200m
