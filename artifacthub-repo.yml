@@ -1,9 +1,10 @@
 # Artifact Hub repository metadata
 # See: https://artifacthub.io/docs/topics/repositories/
 #
-# After registering this repository on Artifact Hub, add the repositoryID
-# assigned by Artifact Hub to achieve "Verified Publisher" status.
+# repositoryID is the UUID Artifact Hub assigned to this repository; it grants
+# "Verified Publisher" status.
 #
+repositoryID: 7b6fb8ed-41fa-47d4-9ac1-27796199375d
 owners:
   - name: Dani
     email: andre.gomes@promptlyhealth.com
