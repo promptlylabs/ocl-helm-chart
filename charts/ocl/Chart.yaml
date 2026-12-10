@@ -1,9 +1,10 @@
 apiVersion: v2
 name: ocl
-version: 0.2.0
+version: 0.2.1
 description: A Helm chart for deploying OCL (Open Concept Lab) - the oclapi2 API, its Celery workers, the oclweb2 UI, Redis and Elasticsearch
 type: application
 home: https://openconceptlab.org
+icon: https://avatars.githubusercontent.com/u/3497578?v=4
 sources:
   - https://github.com/OpenConceptLab/oclapi2
   - https://github.com/OpenConceptLab/oclweb2
@@ -28,7 +29,10 @@ annotations:
       url: https://github.com/OpenConceptLab/oclapi2
     - name: support
       url: https://github.com/promptlylabs/ocl-helm-chart/issues
+  artifacthub.io/signKey: |
+    fingerprint: 91BB0B66D1ACFC4F1334EFF88DBCB7A6A6A4969F
+    url: https://promptlylabs.github.io/ocl-helm-chart/pubkey.asc
   artifacthub.io/changes: |
     - kind: added
-      description: api.gunicornWorkers sets the number of gunicorn workers of the API
+      description: Chart icon and the signing key annotation, for the Artifact Hub listing
 appVersion: "2.3.278-02f3ad9b"
